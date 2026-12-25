@@ -13,6 +13,7 @@
 
       // One Blackwell card. On a 32 GB card every NVFP4 expert stays resident;
       // experts/KV beyond VRAM spill to host RAM automatically.
+      // "0" (GPU 0 alone) is the engine default; kept for explicitness.
       "gpu": "0",
 
       // int8 KV: 11.8 KB/token, the recommended format for Qwen4.
@@ -39,7 +40,7 @@
       // throughput vs reading it from SSD; needs comfortable RAM headroom.
       "ple-io": "ram",
 
-      // Text-only serving (no vision input).
+      // Text-only serving (no vision input); "off" is the engine default.
       "vision": "off"
 
       // Sampling: omitted on purpose — the pack defaults are already
@@ -58,6 +59,7 @@
     // 0.0.0.0 serves the network — pair with an API key (see the unit,
     // --api-key-file). Use 127.0.0.1 and drop the key for local-only use.
     "host": "0.0.0.0",
+    // 8080 is the server default; kept for explicitness.
     "port": 8080
   }
 }
