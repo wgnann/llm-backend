@@ -1,18 +1,20 @@
 # llm-backend
 
-Self-hosted LLM serving: one directory per inference engine, each with its
-own deployment procedure and a README explaining **when that engine is the
-right choice** (hardware, model support, workload).
+Servidor de LLM self-hosted: um diretório por engine de inferência, cada um
+com seu próprio procedimento de deployment e um README explicando **quando
+aquela engine é a escolha certa** (hardware, suporte a modelos, workload).
 
-| Engine | Directory | When it wins | Status |
+| Engine | Diretório | Quando usar | Status |
 |---|---|---|---|
-| Basalt | [basalt/](basalt/) | Blackwell GPU (RTX 5090) + model pack available; multi-user / long-context throughput | Deployed — Qwen4-35B-A3B NVFP4, 256K ctx, 8 slots |
-| llama.cpp | _planned_ | Broad hardware/model support (GGUF), simple single-user setups | — |
-| Strata | _planned_ | — | — |
+| Basalt | [basalt/](basalt/) | GPU Blackwell (RTX 5090) + pack de modelo disponível; throughput multiusuário / contexto longo | Em produção — Qwen4-35B-A3B NVFP4, ctx 256K, 8 slots |
+| llama.cpp | _planejado_ | Amplo suporte a hardware/modelos (GGUF), setups single-user simples | — |
+| Strata | _planejado_ | — | — |
 
-Conventions:
+Convenções:
 
-- Each engine directory is self-contained: Ansible playbook (prep + service
-  install phases), image definition, service unit, config, benchmark script.
-- Each engine ships a benchmark script and its measured numbers in that
-  engine's README, so engine choice can be re-validated on new hardware.
+- Cada diretório de engine é autossuficiente: playbook Ansible (fases de
+  preparação + instalação do serviço), definição da imagem, unit de
+  serviço, config e script de benchmark.
+- Cada engine traz seu script de benchmark e os números medidos no README
+  da própria engine, para que a escolha possa ser revalidada em hardware
+  novo.

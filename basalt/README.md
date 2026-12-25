@@ -1,84 +1,86 @@
-# Basalt — Blackwell-native inference engine
+# Basalt — engine de inferência nativa para Blackwell
 
-From-scratch deployment of Basalt serving Qwen4-35B-A3B (NVFP4 pack) on one
-RTX 5090: multi-user (continuous batching, up to 64 slots) with 256K context
-per slot, packaged as an Apptainer image + systemd unit, deployed via Ansible.
-Designed for a clean host — the playbook manages only `basalt.service`.
+Deployment do Basalt servindo Qwen4-35B-A3B (pack NVFP4) em uma RTX 5090,
+do zero: multiusuário (continuous batching, até 64 slots) com 256K de
+contexto por slot, empacotado como imagem Apptainer + unit systemd,
+deployado via Ansible. Pensado para um host limpo — o playbook gerencia
+apenas o `basalt.service`.
 
-## When to use Basalt
+## Quando usar o Basalt
 
-Basalt fits when **all** of these hold:
+O Basalt cabe quando **todas** as condições abaixo se verificam:
 
-| Requirement | Check |
+| Requisito | Verificação |
 |---|---|
-| **NVIDIA Blackwell GPU (sm_120)** — RTX 5090 verified; Basalt does not run on other GPUs | `nvidia-smi --query-gpu=name,compute_cap --format=csv` → `12.0` |
-| **Driver R580 branch or newer** | `nvidia-smi` header |
-| **A Basalt-format model pack exists** on Hugging Face and the architecture is built into the image (this deployment builds `BASALT_MODELS=qwen4exp`; verified: `jesdga/Qwen4-35B-A3B-Basalt` NVFP4, 34.4 GB) | pack page on HF |
-| **Workload is multi-user or long-context** — that's where the throughput and the elastic KV pool pay off | — |
+| **GPU NVIDIA Blackwell (sm_120)** — RTX 5090 verificada; o Basalt não roda em outras GPUs | `nvidia-smi --query-gpu=name,compute_cap --format=csv` → `12.0` |
+| **Driver a partir do branch R580** | cabeçalho do `nvidia-smi` |
+| **Existe pack de modelo em formato Basalt** no Hugging Face e a arquitetura está compilada na imagem (este deployment compila `BASALT_MODELS=qwen4exp`; verificado: `jesdga/Qwen4-35B-A3B-Basalt` NVFP4, 34,4 GB) | página do pack no HF |
+| **O workload é multiusuário ou de contexto longo** — é onde o throughput e o KV pool elástico se pagam | — |
 
-**Prefer a different engine when:**
+**Prefira outra engine quando:**
 
-- The GPU is not Blackwell → llama.cpp (GGUF, broad hardware/model support)
-  or Strata.
-- The model has no Basalt pack → llama.cpp.
-- Single-user, minimal-setup use → llama.cpp is simpler; Basalt's gains
-  (batching, slot scheduling) go unused.
-- The driver is older than R580 and cannot be upgraded.
+- A GPU não for Blackwell → llama.cpp (GGUF, amplo suporte a
+  hardware/modelos) ou Strata.
+- O modelo não tiver pack Basalt → llama.cpp.
+- O uso for single-user, com setup mínimo → o llama.cpp é mais simples; os
+  ganhos do Basalt (batching, agendamento de slots) ficariam sem uso.
+- O driver for mais antigo que R580 e não puder ser atualizado.
 
-## Measured performance (RTX 5090, this configuration)
+## Performance medida (RTX 5090, esta configuração)
 
-Measured 2026-12-25 on the deployment host (int8 KV, 8 slots, PLE in RAM)
-with `bench.py`:
+Medido em 25/12/2026 no host de deployment (KV int8, 8 slots, PLE em RAM)
+com o `bench.py`:
 
-| Test | Result |
+| Teste | Resultado |
 |---|---|
-| Decode single-user | **336 tok/s** (TTFT 0.05s) |
-| Prefill, ~17.5K-token prompt | **38,300 tok/s** |
-| 8 concurrent users × 128 tokens | **604 tok/s aggregate**, all TTFTs 0.1–0.2s — continuous batching, no queue |
+| Decode single-user | **336 tok/s** (TTFT 0,05s) |
+| Prefill, prompt de ~17,5K tokens | **38.300 tok/s** |
+| 8 usuários concorrentes × 128 tokens | **604 tok/s agregado**, TTFTs de 0,1–0,2s — continuous batching, sem fila |
 
-Reproduce: `python3 bench.py` (defaults) or `BENCH_USERS=8 python3 bench.py`.
-The per-stream rate trades off against aggregate as concurrency grows — that
-is the batching working; long real-world responses amplify the aggregate
-further (the sub-second wall time above is dominated by prefill/overhead of
-the short samples).
+Para reproduzir: `python3 bench.py` (defaults) ou `BENCH_USERS=8 python3
+bench.py`. A taxa por stream cede lugar ao agregado conforme a concorrência
+cresce — é o batching trabalhando; respostas longas do mundo real ampliam o
+agregado ainda mais (o wall time de menos de 1s acima é dominado pelo
+prefill/overhead das amostras curtas).
 
-## Files
+## Arquivos
 
-| File | Purpose |
+| Arquivo | Função |
 |---|---|
-| `deploy_basalt.yml` | **Ansible playbook — the authoritative procedure** (two phases, see below) |
-| `inventory.ini` | Target host definition (edit `ansible_host`/`ansible_port`/`ansible_user` per machine) |
-| `basalt.def` | Apptainer definition; builds Basalt from source on the CUDA 13 runtime (carries cuBLAS, the only CUDA lib the engine loads) |
-| `basalt_config.json` | Server config v2: int8 KV, 262,144 context, 8 concurrent slots, PLE table in RAM |
-| `basalt.service` | systemd unit (`apptainer exec` + explicit binary — note `exec` does *not* run the image runscript) |
-| `bench.py` | Benchmark: single-user decode, ~17.5K-token prefill, N concurrent users (`BENCH_USERS=N BENCH_MAXTOK=N`) |
+| `deploy_basalt.yml` | **Playbook Ansible — o procedimento autoritativo** (duas fases, veja abaixo) |
+| `inventory.ini` | Definição do host alvo (edite `ansible_host`/`ansible_port`/`ansible_user` por máquina) |
+| `basalt.def` | Definição Apptainer; compila o Basalt a partir do fonte no runtime CUDA 13 (que carrega o cuBLAS, a única lib CUDA que a engine usa) |
+| `basalt_config.json` | Config v2 do servidor: KV int8, contexto 262.144, 8 slots concorrentes, tabela PLE em RAM |
+| `basalt.service` | Unit systemd (`apptainer exec` + binário explícito — note que `exec` NÃO roda o runscript da imagem) |
+| `bench.py` | Benchmark: decode single-user, prefill de ~17,5K tokens, N usuários concorrentes (`BENCH_USERS=N BENCH_MAXTOK=N`) |
 
-## Two-phase deployment (playbook)
+## Deployment em duas fases (playbook)
 
-The phases split by privilege, not by host state — phase 1 is the long,
-root-free work; phase 2 is the quick root part:
+As fases se dividem por privilégio, não pelo estado do host — a fase 1 é o
+trabalho longo e sem root; a fase 2 é a parte rápida que exige root:
 
-**Phase 1 — preparation (no root):**
+**Fase 1 — preparação (sem root):**
 
 ```sh
 ansible-playbook -i inventory.ini deploy_basalt.yml
 ```
 
-Preflight (GPU/driver/disk) → copy files → build `basalt.sif` → download the
-34.4 GB NVFP4 pack (resumable, log: `/tmp/basalt-download.log`) → generate
-API key → install config. Idempotent: safe to re-run at any time.
+Preflight (GPU/driver/disco) → cópia dos arquivos → compilação do
+`basalt.sif` → download do pack NVFP4 de 34,4 GB (resumível, log:
+`/tmp/basalt-download.log`) → geração da API key → instalação do config.
+Idempotente: pode re-executar quando quiser.
 
-**Phase 2 — service install (needs sudo on the target):**
+**Fase 2 — instalação do serviço (precisa de sudo no destino):**
 
 ```sh
 ansible-playbook -i inventory.ini deploy_basalt.yml \
     -e install_service=true --ask-become-pass
 ```
 
-Installs `basalt.service` → enables + starts it on :8080 → waits for
-`/health` `loaded: true` (up to 15 min). On failure the play ends with
-debugging guidance; the service is left in place for inspection
-(`journalctl -u basalt.service`). To tear down completely:
+Instala o `basalt.service` → habilita + inicia na porta :8080 → aguarda o
+`/health` com `loaded: true` (até 15 min). Em caso de falha, o play termina
+com orientação de debugging; o serviço fica no lugar para inspeção
+(`journalctl -u basalt.service`). Para remover completamente:
 
 ```sh
 sudo systemctl disable --now basalt
@@ -86,21 +88,23 @@ sudo rm /etc/systemd/system/basalt.service
 sudo systemctl daemon-reload
 ```
 
-## Host requirements recap
+## Requisitos do host (resumo)
 
-- NVIDIA driver **R580 branch or newer**.
-- RTX 5090 (sm_120 Blackwell).
-- ~128 GB RAM comfortable: the n-gram table (~10.7 GiB, `ple-io: ram`),
-  spilled experts and the elastic KV pool all live in RAM.
-- Disk: the NVFP4 pack is **34.4 GB** (+ ~3.8 GB image).
+- Driver NVIDIA **a partir do branch R580**.
+- RTX 5090 (Blackwell sm_120).
+- ~128 GB de RAM é confortável: a tabela n-gram (~10,7 GiB, `ple-io: ram`),
+  os experts que derramam da VRAM e o KV pool elástico vivem na RAM.
+- Disco: o pack NVFP4 tem **34,4 GB** (+ ~3,8 GB da imagem).
 
-## Manual deployment (without Ansible)
+## Deployment manual (sem Ansible)
 
 ```sh
-# 1. Build the image (several minutes; clones Basalt main and compiles CUDA)
+# 1. Compila a imagem (alguns minutos; clona o Basalt main e compila os
+#    kernels CUDA)
 apptainer build basalt.sif basalt.def
 
-# 2. Download the model pack (single file on HF; nothing is fetched at service start)
+# 2. Baixa o pack do modelo (arquivo único no HF; nada é buscado no start
+#    do serviço)
 mkdir -p /home/SEU_USUARIO/basalt/models
 wget -c -O /home/SEU_USUARIO/basalt/models/Qwen4-35B-A3B-NVFP4.basalt \
     https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/main/Qwen4-35B-A3B-NVFP4.basalt
@@ -116,45 +120,50 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now basalt
 ```
 
-## Verify
+## Verificação
 
 ```sh
 python3 -c "import urllib.request,json; print(json.load(urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=10)))"
-# wait for "loaded": true, then:
+# aguarde "loaded": true e então:
 
-python3 bench.py                      # or: BENCH_USERS=8 python3 bench.py
+python3 bench.py                      # ou: BENCH_USERS=8 python3 bench.py
 ```
 
-`/health` needs no key (readiness probe); everything under `/v1/*` requires
-`Authorization: Bearer $(cat /home/SEU_USUARIO/basalt/api_key.txt)`. OpenAI- and
-Anthropic-compatible APIs share the port; web UI at `/`, Swagger at `/docs`.
+O `/health` não exige key (readiness probe); tudo sob `/v1/*` exige
+`Authorization: Bearer $(cat /home/SEU_USUARIO/basalt/api_key.txt)`. As APIs
+OpenAI- e Anthropic-compatible compartilham a porta; web UI em `/`, Swagger
+em `/docs`.
 
-## Tuning notes
+## Notas de tuning
 
-- **More users:** raise `max-running` (1–64). Batch windows and slot buffers
-  are sized at start, so more slots reserve a bit more memory. The start log
-  reports `engine.batch_slots_granted` vs `_asked` in `/metrics` if the card
-  can't hold them.
-- **Bigger context:** `max-context` goes up to 1,048,576 (native window, no
-  rope tricks). The KV pool is elastic — slots only pay for cells their
-  conversation actually fills. Full-1M decode is ~156 tok/s vs ~390 short-prompt.
-- **KV formats:** `int8` (current) is the recommendation. `nvfp4` halves KV
-  memory and lets every expert stay in VRAM even at full 1M on the 5090, at
-  ~+0.004–0.008 KLD and slightly slower prompt reads; test before switching.
-- **Sampling:** the pack defaults already suit chat use
-  (temp 1.0, top-p 0.95, top-k 20, min-p 0), so nothing is set in the config.
-- **Drafting:** DFlash 2 with `--spec 8` is on by default — speculative
-  decoding with greedy output bitwise identical to plain decoding.
-- **Queue behavior:** requests beyond the slots queue and are admitted as the
-  KV pool has room; there's no hard 429 unless you set `max-queue` in the
-  `server` block.
-- **Loopback-only alternative:** if nothing outside the host ever connects,
-  set `"host": "127.0.0.1"` in `basalt_config.json` and drop the
-  `--api-key-file` argument from the unit.
+- **Mais usuários:** aumente `max-running` (1–64). As janelas de batch e os
+  buffers de slot são dimensionados no start, então mais slots reservam um
+  pouco mais de memória. O log de start reporta
+  `engine.batch_slots_granted` vs `_asked` em `/metrics` se a placa não
+  comportar.
+- **Contexto maior:** `max-context` vai até 1.048.576 (janela nativa, sem
+  truques de rope). O KV pool é elástico — cada slot paga apenas pelas
+  células que a conversa realmente preenche. Decode com 1M cheio é ~156
+  tok/s vs ~390 com prompts curtos.
+- **Formatos de KV:** `int8` (atual) é a recomendação. `nvfp4` corta o KV
+  pela metade e mantém todos os experts na VRAM mesmo com 1M cheio na 5090,
+  com ~+0,004–0,008 de KLD e leitura de prompt ligeiramente mais lenta;
+  teste antes de trocar.
+- **Sampling:** os defaults do pack já servem bem para chat (temp 1.0,
+  top-p 0.95, top-k 20, min-p 0), então nada é definido no config.
+- **Drafting:** DFlash 2 com `--spec 8` vem ligado por default —
+  speculative decoding com saída greedy bitwise idêntica ao decoding
+  simples.
+- **Comportamento de fila:** requests além dos slots entram em fila e são
+  admitidos conforme o KV pool tem espaço; não há 429 rígido a menos que
+  você defina `max-queue` no bloco `server`.
+- **Alternativa loopback-only:** se nada fora do host jamais se conectar,
+  defina `"host": "127.0.0.1"` no `basalt_config.json` e remova o
+  argumento `--api-key-file` da unit.
 
-## Caveats vs a GGUF server
+## Caveats vs um servidor GGUF
 
-Basalt serves the **NVFP4** pack (4-bit experts on Blackwell tensor cores,
-int8 dense projections), not a GGUF. Quality is comparable (measured KLD
-published in Basalt's precision docs), but outputs are not bitwise identical
-to a GGUF server.
+O Basalt serve o pack **NVFP4** (experts em 4 bits nas tensor cores de
+Blackwell, projeções densas em int8), não um GGUF. A qualidade é comparável
+(KLD medido publicado na documentação de precisão do Basalt), mas as saídas
+não são bitwise idênticas a um servidor GGUF.
