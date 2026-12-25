@@ -1,0 +1,58 @@
+{
+  // Basalt config v2 — Qwen4-35B-A3B on one RTX 5090, multi-user, 256K context.
+  // Lives at /data/basalt_config.json inside the container (bind-mounted).
+
+  "version": 2,
+
+  "models": [
+    {
+      // Paths are relative to this file, but /data/models/... is the bind-mounted
+      // location on the host (/home/SEU_USUARIO/basalt/models/...).
+      "model": "/data/models/Qwen4-35B-A3B-NVFP4.basalt",
+      "alias": "qwen4",
+
+      // One Blackwell card. On a 32 GB card every NVFP4 expert stays resident;
+      // experts/KV beyond VRAM spill to your 128 GB of RAM automatically.
+      "gpu": "0",
+
+      // int8 KV: 11.8 KB/token, the recommended format for Qwen4.
+      // A full 262,144-token slot costs ~3 GiB; the KV pool is elastic and
+      // grows/shrinks with actual conversations (kv-pool default: true).
+      "kv": "int8",
+
+      // 256K per slot. Every slot reaches the full max-context.
+      // Native window is 1,048,576 — raise to 524288/1048576 if needed;
+      // decode sags from ~390 tok/s (short prompts) to ~156 tok/s at a full 1M.
+      "max-context": 262144,
+
+      // Continuous batching: up to 8 requests at once (1..64).
+      // Measured on a 5090: ~3,400 tok/s aggregate at 8 concurrent.
+      // Start here; raise toward 16-32 if users queue.
+      "max-running": 8,
+
+      // Lock the ~10.7 GiB n-gram (PLE) table in RAM: +15-30% aggregate
+      // throughput vs reading it from SSD. You have the RAM for it.
+      "ple-io": "ram",
+
+      // Matches the current llama.cpp unit (--no-mmproj).
+      "vision": "off"
+
+      // Sampling: omitted on purpose — the pack defaults are already
+      // temperature 1.0, top-p 0.95, top-k 20, min-p 0 (same as your flags).
+      // Drafter: DFlash 2 with --spec 8 is the default and beats MTP n-max 3;
+      // greedy output is bitwise identical to plain decoding.
+
+      // Optional guardrails for a shared server (uncomment to enable):
+      // "reasoning-budget-tokens": 16384,
+      // "answer-room": "auto",
+      // "max-payload-mib": 256
+    }
+  ],
+
+  "server": {
+    // 0.0.0.0 serves the network — pair with an API key (see basalt.service,
+    // --api-key-file). Use 127.0.0.1 and drop the key for local-only use.
+    "host": "0.0.0.0",
+    "port": 8080
+  }
+}

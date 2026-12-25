@@ -1,0 +1,30 @@
+[Unit]
+Description=Basalt inference server (Qwen4-35B-A3B)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=SEU_USUARIO
+# /home/SEU_USUARIO/basalt is bind-mounted as /data and holds:
+#   basalt_config.json, models/Qwen4-35B-A3B-NVFP4.basalt, api_key.txt
+# --nv passes the GPU through (same pattern as your llama.cpp unit).
+# NOTE: 'apptainer exec' does NOT run the image's runscript (that is
+# 'apptainer run'); without an explicit command it exits without starting
+# anything. So the executable and its arguments are spelled out here.
+# The API key is read from a file (command-line only setting) so it stays out
+# of the process list; for a local-only server, bind to 127.0.0.1 in the
+# config and drop the --api-key-file argument.
+ExecStart=/usr/bin/apptainer exec --nv \
+    --bind /home/SEU_USUARIO/basalt:/data \
+    /home/SEU_USUARIO/basalt.sif \
+    /opt/basalt/bin/basalt serve \
+    --config /data/basalt_config.json \
+    --api-key-file /data/api_key.txt
+Restart=on-failure
+RestartSec=5
+# Longer stop window than llama.cpp's 30 s: in-flight requests finish first.
+TimeoutStopSec=120
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

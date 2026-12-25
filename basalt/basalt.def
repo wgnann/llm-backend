@@ -1,0 +1,76 @@
+Bootstrap: docker
+From: nvcr.io/nvidia/cuda:13.4.3-runtime-ubuntu24.04
+
+%labels
+    Description Basalt inference engine (Blackwell / sm_120) for Qwen4-35B-A3B
+    Notes Mirrors the official Basalt Dockerfile; CUDA runtime base already carries cuBLAS,
+    which is the only CUDA library the engine loads at run time.
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+
+    # Runtime libs (FFmpeg for video, python3 for the server venv) + build tools.
+    # cuda-nvcc-13-0 + libcublas-dev-13-0: the runtime base lacks the CUDA
+    # compiler and the cuBLAS headers; the base image already carries NVIDIA's
+    # apt repo, so only these (+ deps) are added instead of the multi-GB devel
+    # image.
+    apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        cmake \
+        ninja-build \
+        g++ \
+        git \
+        python3 \
+        cuda-nvcc-13-0 \
+        libcublas-dev-13-0 \
+        libavcodec60 libavformat60 libavutil58 libswscale7 \
+    && rm -rf /var/lib/apt/lists/*
+
+    # Basalt requires CMake >= 3.30; Ubuntu 24.04's repo ships 3.28, so take it
+    # from Kitware's official apt repo.
+    . /etc/os-release \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends wget gnupg \
+    && wget -qO- https://apt.kitware.com/keys/kitware-archive-latest.asc \
+        | gpg --dearmor -o /usr/share/keyrings/kitware-archive-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ ${VERSION_CODENAME} main" \
+        > /etc/apt/sources.list.d/kitware.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends cmake \
+    && rm -rf /var/lib/apt/lists/*
+
+    # Build in the final location: the venv's scripts carry absolute paths, so
+    # the tree must not move after the build (same constraint as the official
+    # Dockerfile, which keeps one fixed path across both stages).
+    # Only the qwen4exp architecture is built (Qwen4-35B-A3B's engine).
+    git clone --depth 1 https://github.com/jesdga95/basalt /opt/basalt
+    cd /opt/basalt
+    # cuda-nvcc-13-0 installs to /usr/local/cuda-13.0, which is not on PATH;
+    # point CMake at it explicitly (the base image's own /usr/local/cuda tree
+    # is left untouched — the runtime keeps using its cuBLAS from there).
+    export CUDA_PATH=/usr/local/cuda-13.0
+    export PATH="$CUDA_PATH/bin:$PATH"
+    # Force the venv onto the system python3 (the final image has no other).
+    export UV_PYTHON=/usr/bin/python3
+    export UV_PYTHON_PREFERENCE=only-system
+    export UV_PYTHON_DOWNLOADS=never
+    cmake --preset release -DBASALT_MODELS=qwen4exp \
+        -DCMAKE_CUDA_COMPILER="$CUDA_PATH/bin/nvcc"
+    cmake --build --preset release -j"$(nproc)"
+
+    # Compile server bytecode once; /opt/basalt stays read-only for the runtime
+    # user (unchecked-hash keeps it valid regardless of file times).
+    python3 -m compileall -q -j 0 --invalidation-mode unchecked-hash \
+        /opt/basalt/serve /opt/basalt/tools /opt/basalt/.venv/lib
+
+%environment
+    export PATH=/opt/basalt/bin:$PATH
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+
+%runscript
+    # Config comes from the /data bind mount (basalt_config.json, model packs,
+    # optional api_key.txt). Extra arguments are passed through, e.g.:
+    #   apptainer exec --nv --bind ...:/data basalt.sif --api-key-file /data/api_key.txt
+    exec /opt/basalt/bin/basalt serve --config /data/basalt_config.json "$@"
