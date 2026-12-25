@@ -4,8 +4,11 @@
 #   cp inventory.ini.example inventory.ini
 #
 # ansible_user here is the SSH user only. The service user for the
-# deployment must be specified separately — BASALT_SERVICE_USER (env var)
-# or -e service_user=... — the playbook fails without it. The base dir
-# defaults to /home/<service_user> unless BASALT_BASE_DIR is set.
+# deployment must be specified separately: set BASALT_SERVICE_USER in
+# host_vars/<host>.yml next to your inventory (local, gitignored), or
+# pass BASALT_SERVICE_USER (env var) / -e service_user=... — the
+# playbook fails without it. The base dir defaults to /home/<service_user>
+# unless BASALT_BASE_DIR is set. INSTALL_SERVICE: true in host_vars makes
+# every run also install the service (pass --ask-become-pass then).
 [basalt]
 basalt_host ansible_host=SEU_HOST ansible_port=22 ansible_user=SEU_USUARIO

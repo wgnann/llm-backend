@@ -36,11 +36,15 @@ Nenhum dado de host (usuário, caminhos, SSH) é versionado:
   ambiente Ansible, nesta ordem de precedência:
   1. `-e` na linha de comando (`-e service_user=... -e base_dir=...`)
   2. env vars `BASALT_SERVICE_USER` e `BASALT_BASE_DIR`
+  3. variáveis em `host_vars/<host>.yml`, ao lado do inventory (local,
+     gitignored) — ex.: `BASALT_SERVICE_USER: seu_usuario`
 
-  O usuário do serviço **não tem fallback**: sem `BASALT_SERVICE_USER` ou
-  `-e service_user=...`, o playbook falha no preflight — o `ansible_user`
-  do inventory é só para SSH. O diretório-base tem default:
-  `/home/<service_user>`.
+  O usuário do serviço **não tem fallback**: sem nenhuma das fontes
+  acima, o playbook falha no preflight — o `ansible_user` do inventory
+  é só para SSH. O diretório-base tem default: `/home/<service_user>`.
+- **Fase 2 no run padrão**: `INSTALL_SERVICE: true` em host_vars (ou
+  `-e install_service=true`) faz o playbook também instalar o serviço —
+  nesse caso rode com `--ask-become-pass`.
 - A **porta de serving** (8080) não é dado de host, é configuração do
   serviço: vive no `basalt_config.json` (bloco `server`) e na var
   `basalt_port` do playbook — mantenha as duas em sincronia.
@@ -98,6 +102,9 @@ ansible-playbook -i inventory.ini deploy_basalt.yml \
     -e install_service=true --ask-become-pass
 ```
 
+Com `INSTALL_SERVICE: true` no host_vars, o run padrão já inclui esta
+fase — basta acrescentar `--ask-become-pass`.
+
 Renderiza o `basalt.service.j2` → instala em `/etc/systemd/system/` →
 habilita + inicia na porta :8080 → aguarda o `/health` com `loaded: true`
 (até 15 min). Em caso de falha, o play termina com orientação de debugging;
@@ -113,16 +120,21 @@ sudo systemctl daemon-reload
 ### Passando os dados do host
 
 ```sh
-# Opção 1: env vars
+# Opção 1 (recomendada): host_vars/basalt_host.yml ao lado do inventory
+#   BASALT_SERVICE_USER: seu_usuario
+#   INSTALL_SERVICE: true        # faz o run também instalar o serviço
+ansible-playbook -i inventory.ini deploy_basalt.yml --ask-become-pass
+
+# Opção 2: env vars
 BASALT_SERVICE_USER=seu_usuario BASALT_BASE_DIR=/home/seu_usuario \
   ansible-playbook -i inventory.ini deploy_basalt.yml
 
-# Opção 2: -e na linha de comando
+# Opção 3: -e na linha de comando
 ansible-playbook -i inventory.ini deploy_basalt.yml \
   -e service_user=seu_usuario -e base_dir=/home/seu_usuario
 
-# Sem usuário (nem BASALT_SERVICE_USER nem -e service_user), o playbook
-# falha no preflight — propositalmente.
+# Sem usuário (host_vars, env ou -e), o playbook falha no preflight —
+# propositalmente.
 ```
 
 ## Requisitos do host (resumo)

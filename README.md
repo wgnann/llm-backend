@@ -17,8 +17,8 @@ Convenções:
   serviço, config e script de benchmark.
 - Nenhum dado de host é versionado: o inventory real é gitignored (o repo
   traz apenas um `*.example`), e os detalhes do deployment (usuário do
-  serviço, diretórios) vêm do ambiente Ansible — env vars da engine ou
-  `-e` na linha de comando.
+  serviço, diretórios) vêm do ambiente Ansible — `host_vars/` local,
+  env vars da engine ou `-e` na linha de comando.
 - Cada engine traz seu script de benchmark e os números medidos no README
   da própria engine, para que a escolha possa ser revalidada em hardware
   novo.
