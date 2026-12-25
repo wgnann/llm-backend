@@ -1,5 +1,5 @@
 {
-  // Basalt config v2 — Qwen4-35B-A3B on one RTX 5090, multi-user, 256K context.
+  // Basalt config v2 — Qwen4-35B-A3B on one Blackwell GPU, multi-user, 1M context.
   // Lives at /data/basalt_config.json inside the container (bind-mounted).
 
   "version": 2,
@@ -20,10 +20,14 @@
       // grows/shrinks with actual conversations (kv-pool default: true).
       "kv": "int8",
 
-      // 256K per slot. Every slot reaches the full max-context.
-      // Native window is 1,048,576 — raise to 524288/1048576 if needed;
-      // decode sags from ~390 tok/s (short prompts) to ~156 tok/s at a full 1M.
-      "max-context": 262144,
+      // 1M per slot (the model's native window is 1,048,576). Sizing for a
+      // handful of users: a full 1M slot costs ~12.4 GiB of int8 KV, so 4
+      // concurrent full slots are ~50 GiB — fine on a host with ample RAM,
+      // since the elastic KV pool spills beyond VRAM. If the box OOMs, drop
+      // to 524288 (~6.2 GiB/slot) first.
+      // Trade-off: decode sags from ~390 tok/s (short prompts) to ~156 tok/s
+      // at a full 1M, and prefilling a full 1M prompt takes tens of seconds.
+      "max-context": 1048576,
 
       // Continuous batching: up to 8 requests at once (1..64).
       // Basalt's literature reports ~3,400 tok/s aggregate at 8 concurrent

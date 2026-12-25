@@ -6,7 +6,7 @@ aquela engine é a escolha certa** (hardware, suporte a modelos, workload).
 
 | Engine | Diretório | Quando usar | Status |
 |---|---|---|---|
-| Basalt | [basalt/](basalt/) | GPU Blackwell (série RTX 50 / GB10) + pack de modelo disponível; throughput multiusuário / contexto longo | Em produção — Qwen4-35B-A3B NVFP4, ctx 256K, 8 slots |
+| Basalt | [basalt/](basalt/) | GPU Blackwell (série RTX 50 / GB10) + pack de modelo disponível; throughput multiusuário / contexto longo | Em produção — Qwen4-35B-A3B NVFP4, ctx 1M, 8 slots |
 | llama.cpp | _planejado_ | Amplo suporte a hardware/modelos (GGUF), setups single-user simples | — |
 | Strata | _planejado_ | — | — |
 

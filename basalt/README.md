@@ -2,7 +2,7 @@
 
 Deployment do Basalt servindo Qwen4-35B-A3B (pack NVFP4) em uma GPU
 Blackwell (verificado numa RTX 5090), do zero: multiusuário (continuous
-batching, até 64 slots) com 256K de contexto por slot, empacotado como
+batching, até 64 slots) com até 1M de contexto por slot, empacotado como
 imagem Apptainer + unit systemd, deployado via Ansible. Pensado para um
 host limpo — o playbook gerencia apenas o `basalt.service`.
 
