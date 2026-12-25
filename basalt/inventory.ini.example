@@ -3,8 +3,9 @@
 #
 #   cp inventory.ini.example inventory.ini
 #
-# ansible_user here doubles as the service user unless BASALT_SERVICE_USER
-# (env var) or -e service_user=... overrides it; the base dir defaults to
-# /home/<service_user> unless BASALT_BASE_DIR is set.
+# ansible_user here is the SSH user only. The service user for the
+# deployment must be specified separately — BASALT_SERVICE_USER (env var)
+# or -e service_user=... — the playbook fails without it. The base dir
+# defaults to /home/<service_user> unless BASALT_BASE_DIR is set.
 [basalt]
 basalt_host ansible_host=SEU_HOST ansible_port=22 ansible_user=SEU_USUARIO

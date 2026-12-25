@@ -36,8 +36,11 @@ Nenhum dado de host (usuário, caminhos, SSH) é versionado:
   ambiente Ansible, nesta ordem de precedência:
   1. `-e` na linha de comando (`-e service_user=... -e base_dir=...`)
   2. env vars `BASALT_SERVICE_USER` e `BASALT_BASE_DIR`
-  3. fallback: o `ansible_user` do inventory (e `/home/<user>` como
-     diretório-base)
+
+  O usuário do serviço **não tem fallback**: sem `BASALT_SERVICE_USER` ou
+  `-e service_user=...`, o playbook falha no preflight — o `ansible_user`
+  do inventory é só para SSH. O diretório-base tem default:
+  `/home/<service_user>`.
 - A **porta de serving** (8080) não é dado de host, é configuração do
   serviço: vive no `basalt_config.json` (bloco `server`) e na var
   `basalt_port` do playbook — mantenha as duas em sincronia.
@@ -118,9 +121,8 @@ BASALT_SERVICE_USER=seu_usuario BASALT_BASE_DIR=/home/seu_usuario \
 ansible-playbook -i inventory.ini deploy_basalt.yml \
   -e service_user=seu_usuario -e base_dir=/home/seu_usuario
 
-# Opção 3: nada — o playbook usa o ansible_user do inventory
-# (e /home/<user> como diretório-base)
-ansible-playbook -i inventory.ini deploy_basalt.yml
+# Sem usuário (nem BASALT_SERVICE_USER nem -e service_user), o playbook
+# falha no preflight — propositalmente.
 ```
 
 ## Requisitos do host (resumo)

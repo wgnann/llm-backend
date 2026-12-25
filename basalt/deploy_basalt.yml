@@ -6,9 +6,9 @@
 # No host details live in this repo:
 #   - The SSH target (host/port/user) comes from the inventory, which is
 #     local and gitignored (the repo ships inventory.ini.example only).
-#   - Deployment details (service user, base dir) come from the Ansible
-#     environment: BASALT_* env vars, -e on the command line, or the
-#     inventory's ansible_user as a fallback. See README.
+#   - Deployment details come from the Ansible environment, never from
+#     the repo: BASALT_* env vars or -e on the command line. The service
+#     user is required — the play fails without it. See README.
 #
 # Usage (from the controller, this directory):
 #
@@ -41,9 +41,10 @@
     # the repo. Precedence, highest first:
     #   1. -e on the command line   (e.g., -e service_user=alice)
     #   2. BASALT_* env vars        (BASALT_SERVICE_USER, BASALT_BASE_DIR)
-    #   3. the inventory's ansible_user (service_user, and /home/<user>
-    #      as base_dir)
-    service_user: "{{ lookup('env', 'BASALT_SERVICE_USER') | default(ansible_user | default('', true), true) }}"
+    # The service user has NO fallback: the preflight assert below fails
+    # the play if it is not provided (ansible_user is for SSH only).
+    # base_dir defaults to /home/<service_user>.
+    service_user: "{{ lookup('env', 'BASALT_SERVICE_USER') }}"
     base_dir: "{{ lookup('env', 'BASALT_BASE_DIR') | default('/home/' ~ service_user, true) }}"
 
     deploy_dir: "{{ base_dir }}/basalt-deploy"
@@ -67,9 +68,9 @@
         that:
           - service_user | length > 0
         fail_msg: >-
-          No service user could be determined. Provide BASALT_SERVICE_USER
-          (env var), -e service_user=..., or set ansible_user in the
-          inventory (see README).
+          Service user not specified. Set BASALT_SERVICE_USER (env var)
+          or pass -e service_user=... (see README). There is no
+          fallback — the inventory's ansible_user is for SSH only.
         success_msg: "service_user={{ service_user }} | base_dir={{ base_dir }} | port={{ basalt_port }}"
 
     - name: Preflight — read GPU name and driver version
