@@ -7,7 +7,7 @@
   "models": [
     {
       // Paths are relative to this file, but /data/models/... is the bind-mounted
-      // location on the host (/home/SEU_USUARIO/basalt/models/...).
+      // location on the host (the data directory's models/ subdirectory).
       "model": "/data/models/Qwen4-35B-A3B-NVFP4.basalt",
       "alias": "qwen4",
 
@@ -51,7 +51,7 @@
   ],
 
   "server": {
-    // 0.0.0.0 serves the network — pair with an API key (see basalt.service,
+    // 0.0.0.0 serves the network — pair with an API key (see the unit,
     // --api-key-file). Use 127.0.0.1 and drop the key for local-only use.
     "host": "0.0.0.0",
     "port": 8080

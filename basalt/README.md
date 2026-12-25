@@ -26,6 +26,22 @@ O Basalt cabe quando **todas** as condições abaixo se verificam:
   ganhos do Basalt (batching, agendamento de slots) ficariam sem uso.
 - O driver for mais antigo que R580 e não puder ser atualizado.
 
+## Dados do host: o que fica fora do repo
+
+Nenhum dado de host (usuário, caminhos, SSH) é versionado:
+
+- **Conexão SSH** (host, porta, usuário): fica no `inventory.ini` **local**
+  (gitignored). O repo traz apenas `inventory.ini.example` — copie e edite.
+- **Detalhes do deployment** (usuário do serviço, diretório-base): vêm do
+  ambiente Ansible, nesta ordem de precedência:
+  1. `-e` na linha de comando (`-e service_user=... -e base_dir=...`)
+  2. env vars `BASALT_SERVICE_USER` e `BASALT_BASE_DIR`
+  3. fallback: o `ansible_user` do inventory (e `/home/<user>` como
+     diretório-base)
+- A **porta de serving** (8080) não é dado de host, é configuração do
+  serviço: vive no `basalt_config.json` (bloco `server`) e na var
+  `basalt_port` do playbook — mantenha as duas em sincronia.
+
 ## Performance medida (RTX 5090, esta configuração)
 
 Medido em 25/12/2026 no host de deployment (KV int8, 8 slots, PLE em RAM)
@@ -38,21 +54,22 @@ com o `bench.py`:
 | 8 usuários concorrentes × 128 tokens | **604 tok/s agregado**, TTFTs de 0,1–0,2s — continuous batching, sem fila |
 
 Para reproduzir: `python3 bench.py` (defaults) ou `BENCH_USERS=8 python3
-bench.py`. A taxa por stream cede lugar ao agregado conforme a concorrência
-cresce — é o batching trabalhando; respostas longas do mundo real ampliam o
-agregado ainda mais (o wall time de menos de 1s acima é dominado pelo
-prefill/overhead das amostras curtas).
+bench.py`. Com Basalt, aponte a key: `BENCH_KEY_FILE=<caminho do
+api_key.txt>`. A taxa por stream cede lugar ao agregado conforme a
+concorrência cresce — é o batching trabalhando; respostas longas do mundo
+real ampliam o agregado ainda mais (o wall time de menos de 1s acima é
+dominado pelo prefill/overhead das amostras curtas).
 
 ## Arquivos
 
 | Arquivo | Função |
 |---|---|
 | `deploy_basalt.yml` | **Playbook Ansible — o procedimento autoritativo** (duas fases, veja abaixo) |
-| `inventory.ini` | Definição do host alvo (edite `ansible_host`/`ansible_port`/`ansible_user` por máquina) |
+| `inventory.ini.example` | Template do inventory (copie para `inventory.ini`, gitignored, e edite) |
 | `basalt.def` | Definição Apptainer; compila o Basalt a partir do fonte no runtime CUDA 13 (que carrega o cuBLAS, a única lib CUDA que a engine usa) |
 | `basalt_config.json` | Config v2 do servidor: KV int8, contexto 262.144, 8 slots concorrentes, tabela PLE em RAM |
-| `basalt.service` | Unit systemd (`apptainer exec` + binário explícito — note que `exec` NÃO roda o runscript da imagem) |
-| `bench.py` | Benchmark: decode single-user, prefill de ~17,5K tokens, N usuários concorrentes (`BENCH_USERS=N BENCH_MAXTOK=N`) |
+| `basalt.service.j2` | Template da unit systemd (renderizada com o usuário do serviço e os caminhos; note que `apptainer exec` NÃO roda o runscript da imagem) |
+| `bench.py` | Benchmark: decode single-user, prefill de ~17,5K tokens, N usuários concorrentes (`BENCH_USERS=N BENCH_MAXTOK=N`, `BENCH_KEY_FILE=...`) |
 
 ## Deployment em duas fases (playbook)
 
@@ -62,10 +79,11 @@ trabalho longo e sem root; a fase 2 é a parte rápida que exige root:
 **Fase 1 — preparação (sem root):**
 
 ```sh
+# inventory.ini local apontando para o host (veja inventory.ini.example)
 ansible-playbook -i inventory.ini deploy_basalt.yml
 ```
 
-Preflight (GPU/driver/disco) → cópia dos arquivos → compilação do
+Preflight (GPU/driver/disco) → criação dos diretórios → compilação do
 `basalt.sif` → download do pack NVFP4 de 34,4 GB (resumível, log:
 `/tmp/basalt-download.log`) → geração da API key → instalação do config.
 Idempotente: pode re-executar quando quiser.
@@ -77,15 +95,32 @@ ansible-playbook -i inventory.ini deploy_basalt.yml \
     -e install_service=true --ask-become-pass
 ```
 
-Instala o `basalt.service` → habilita + inicia na porta :8080 → aguarda o
-`/health` com `loaded: true` (até 15 min). Em caso de falha, o play termina
-com orientação de debugging; o serviço fica no lugar para inspeção
-(`journalctl -u basalt.service`). Para remover completamente:
+Renderiza o `basalt.service.j2` → instala em `/etc/systemd/system/` →
+habilita + inicia na porta :8080 → aguarda o `/health` com `loaded: true`
+(até 15 min). Em caso de falha, o play termina com orientação de debugging;
+o serviço fica no lugar para inspeção (`journalctl -u basalt.service`).
+Para remover completamente:
 
 ```sh
 sudo systemctl disable --now basalt
 sudo rm /etc/systemd/system/basalt.service
 sudo systemctl daemon-reload
+```
+
+### Passando os dados do host
+
+```sh
+# Opção 1: env vars
+BASALT_SERVICE_USER=seu_usuario BASALT_BASE_DIR=/home/seu_usuario \
+  ansible-playbook -i inventory.ini deploy_basalt.yml
+
+# Opção 2: -e na linha de comando
+ansible-playbook -i inventory.ini deploy_basalt.yml \
+  -e service_user=seu_usuario -e base_dir=/home/seu_usuario
+
+# Opção 3: nada — o playbook usa o ansible_user do inventory
+# (e /home/<user> como diretório-base)
+ansible-playbook -i inventory.ini deploy_basalt.yml
 ```
 
 ## Requisitos do host (resumo)
@@ -99,23 +134,27 @@ sudo systemctl daemon-reload
 ## Deployment manual (sem Ansible)
 
 ```sh
+BASE=/home/seu_usuario   # diretório-base do deployment
+
 # 1. Compila a imagem (alguns minutos; clona o Basalt main e compila os
 #    kernels CUDA)
-apptainer build basalt.sif basalt.def
+apptainer build "$BASE/basalt.sif" basalt.def
 
 # 2. Baixa o pack do modelo (arquivo único no HF; nada é buscado no start
 #    do serviço)
-mkdir -p /home/SEU_USUARIO/basalt/models
-wget -c -O /home/SEU_USUARIO/basalt/models/Qwen4-35B-A3B-NVFP4.basalt \
+mkdir -p "$BASE/basalt/models"
+wget -c -O "$BASE/basalt/models/Qwen4-35B-A3B-NVFP4.basalt" \
     https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/main/Qwen4-35B-A3B-NVFP4.basalt
 
 # 3. API key
-openssl rand -hex 32 > /home/SEU_USUARIO/basalt/api_key.txt
-chmod 600 /home/SEU_USUARIO/basalt/api_key.txt
+openssl rand -hex 32 > "$BASE/basalt/api_key.txt"
+chmod 600 "$BASE/basalt/api_key.txt"
 
 # 4. Config + unit
-cp basalt_config.json /home/SEU_USUARIO/basalt/
-sudo cp basalt.service /etc/systemd/system/
+cp basalt_config.json "$BASE/basalt/"
+# a unit é um template: copie basalt.service.j2 preenchendo os placeholders
+# {{ service_user }}, {{ data_dir }} e {{ sif_path }}, e instale o resultado
+# como /etc/systemd/system/basalt.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now basalt
 ```
@@ -126,13 +165,14 @@ sudo systemctl enable --now basalt
 python3 -c "import urllib.request,json; print(json.load(urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=10)))"
 # aguarde "loaded": true e então:
 
-python3 bench.py                      # ou: BENCH_USERS=8 python3 bench.py
+BENCH_KEY_FILE="$BASE/basalt/api_key.txt" python3 bench.py
+# ou: BENCH_USERS=8 BENCH_KEY_FILE=... python3 bench.py
 ```
 
 O `/health` não exige key (readiness probe); tudo sob `/v1/*` exige
-`Authorization: Bearer $(cat /home/SEU_USUARIO/basalt/api_key.txt)`. As APIs
-OpenAI- e Anthropic-compatible compartilham a porta; web UI em `/`, Swagger
-em `/docs`.
+`Authorization: Bearer $(cat "$BASE/basalt/api_key.txt")`. As APIs OpenAI-
+e Anthropic-compatible compartilham a porta; web UI em `/`, Swagger em
+`/docs`.
 
 ## Notas de tuning
 

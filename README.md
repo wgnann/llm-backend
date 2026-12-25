@@ -15,6 +15,10 @@ Convenções:
 - Cada diretório de engine é autossuficiente: playbook Ansible (fases de
   preparação + instalação do serviço), definição da imagem, unit de
   serviço, config e script de benchmark.
+- Nenhum dado de host é versionado: o inventory real é gitignored (o repo
+  traz apenas um `*.example`), e os detalhes do deployment (usuário do
+  serviço, diretórios) vêm do ambiente Ansible — env vars da engine ou
+  `-e` na linha de comando.
 - Cada engine traz seu script de benchmark e os números medidos no README
   da própria engine, para que a escolha possa ser revalidada em hardware
   novo.

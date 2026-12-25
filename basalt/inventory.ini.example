@@ -1,0 +1,10 @@
+# Inventory template — copy to inventory.ini (gitignored) and edit for
+# your machine. The playbook matches the host by name ("basalt_host").
+#
+#   cp inventory.ini.example inventory.ini
+#
+# ansible_user here doubles as the service user unless BASALT_SERVICE_USER
+# (env var) or -e service_user=... overrides it; the base dir defaults to
+# /home/<service_user> unless BASALT_BASE_DIR is set.
+[basalt]
+basalt_host ansible_host=SEU_HOST ansible_port=22 ansible_user=SEU_USUARIO

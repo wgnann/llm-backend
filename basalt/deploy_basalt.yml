@@ -3,6 +3,13 @@
 # Deploy Basalt (Qwen4-35B-A3B, NVFP4) from scratch on a Blackwell host
 # (RTX 5090), via Apptainer + systemd.
 #
+# No host details live in this repo:
+#   - The SSH target (host/port/user) comes from the inventory, which is
+#     local and gitignored (the repo ships inventory.ini.example only).
+#   - Deployment details (service user, base dir) come from the Ansible
+#     environment: BASALT_* env vars, -e on the command line, or the
+#     inventory's ansible_user as a fallback. See README.
+#
 # Usage (from the controller, this directory):
 #
 #   Phase 1 — preparation, NO root needed (default):
@@ -13,9 +20,9 @@
 #   Phase 2 — service install, REQUIRES sudo on the target:
 #     ansible-playbook -i inventory.ini deploy_basalt.yml \
 #         -e install_service=true --ask-become-pass
-#     Installs basalt.service, enables + starts it on :8080 and waits for
+#     Renders + installs basalt.service, enables + starts it and waits for
 #     the health check. On failure the play ends with guidance; the service
-#     is left in place for inspection (journalctl -u basalt.service).
+#     is left in place for inspection.
 #
 # Safety notes:
 #   - SSH is never touched by any task here.
@@ -29,12 +36,24 @@
 
   vars:
     install_service: false
-    deploy_dir: /home/SEU_USUARIO/basalt-deploy          # playbook + support files
-    data_dir: /home/SEU_USUARIO/basalt                   # bind-mounted as /data
-    sif_path: /home/SEU_USUARIO/basalt.sif
+
+    # Host-specific values come from the Ansible environment, never from
+    # the repo. Precedence, highest first:
+    #   1. -e on the command line   (e.g., -e service_user=alice)
+    #   2. BASALT_* env vars        (BASALT_SERVICE_USER, BASALT_BASE_DIR)
+    #   3. the inventory's ansible_user (service_user, and /home/<user>
+    #      as base_dir)
+    service_user: "{{ lookup('env', 'BASALT_SERVICE_USER') | default(ansible_user | default('', true), true) }}"
+    base_dir: "{{ lookup('env', 'BASALT_BASE_DIR') | default('/home/' ~ service_user, true) }}"
+
+    deploy_dir: "{{ base_dir }}/basalt-deploy"
+    data_dir: "{{ base_dir }}/basalt"
+    sif_path: "{{ base_dir }}/basalt.sif"
     model_url: https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/resolve/main/Qwen4-35B-A3B-NVFP4.basalt
     model_path: "{{ data_dir }}/models/Qwen4-35B-A3B-NVFP4.basalt"
     api_key_path: "{{ data_dir }}/api_key.txt"
+
+    # Serving port; keep in sync with server.port in basalt_config.json.
     basalt_port: 8080
 
   tasks:
@@ -42,6 +61,16 @@
     # ------------------------------------------------------------------ #
     # Preflight                                                          #
     # ------------------------------------------------------------------ #
+
+    - name: Preflight — assert host details come from the Ansible environment
+      ansible.builtin.assert:
+        that:
+          - service_user | length > 0
+        fail_msg: >-
+          No service user could be determined. Provide BASALT_SERVICE_USER
+          (env var), -e service_user=..., or set ansible_user in the
+          inventory (see README).
+        success_msg: "service_user={{ service_user }} | base_dir={{ base_dir }} | port={{ basalt_port }}"
 
     - name: Preflight — read GPU name and driver version
       ansible.builtin.command:
@@ -57,16 +86,6 @@
         fail_msg: "Need an RTX 5090 with driver R580+, got: {{ gpu_info.stdout }}"
         success_msg: "GPU/driver OK: {{ gpu_info.stdout }}"
 
-    - name: Preflight — assert >= 60 GiB free disk
-      ansible.builtin.shell: df --output=avail -BG /home | tail -1 | tr -dc '0-9'
-      register: disk_avail
-      changed_when: false
-
-    - name: Preflight — disk check
-      ansible.builtin.assert:
-        that: disk_avail.stdout | int >= 60
-        fail_msg: "Only {{ disk_avail.stdout }} GiB free on /home; need ~60 GiB (sif + 34.4 GB pack)."
-
     # ------------------------------------------------------------------ #
     # Phase 1 — preparation (no root)                                    #
     # ------------------------------------------------------------------ #
@@ -81,6 +100,16 @@
         - "{{ data_dir }}"
         - "{{ data_dir }}/models"
 
+    - name: Preflight — assert >= 60 GiB free disk under base_dir
+      ansible.builtin.shell: df --output=avail -BG "{{ base_dir }}" | tail -1 | tr -dc '0-9'
+      register: disk_avail
+      changed_when: false
+
+    - name: Preflight — disk check
+      ansible.builtin.assert:
+        that: disk_avail.stdout | int >= 60
+        fail_msg: "Only {{ disk_avail.stdout }} GiB free under {{ base_dir }}; need ~60 GiB (sif + 34.4 GB pack)."
+
     - name: Copy deployment files to the host
       ansible.builtin.copy:
         src: "{{ item }}"
@@ -88,7 +117,6 @@
         mode: "0644"
       loop:
         - basalt.def
-        - basalt.service
         - basalt_config.json
 
     - name: Build the Apptainer image (several minutes; log in /tmp/basalt-build.log)
@@ -144,17 +172,17 @@
           Service install is a separate step: -e install_service=true --ask-become-pass
 
     # ------------------------------------------------------------------ #
-    # Phase 2 — service install (root). Installs the unit, starts Basalt  #
-    # on :8080 and waits for the health check.                            #
+    # Phase 2 — service install (root). Renders the unit from the        #
+    # template, enables + starts Basalt and waits for health.            #
     # ------------------------------------------------------------------ #
 
     - name: Install and start basalt.service
       when: install_service | bool
       block:
 
-        - name: Install basalt.service
-          ansible.builtin.copy:
-            src: basalt.service   # relative to the playbook directory (controller)
+        - name: Install basalt.service (rendered from basalt.service.j2)
+          ansible.builtin.template:
+            src: basalt.service.j2
             dest: /etc/systemd/system/basalt.service
             mode: "0644"
           become: true

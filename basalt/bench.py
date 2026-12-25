@@ -12,8 +12,8 @@ Uso:
 Variaveis de ambiente:
   BENCH_USERS=N      usuarios simultaneos no teste [3] (default 4)
   BENCH_MAXTOK=N     tokens maximos por resposta nos testes [1] e [3] (default 128)
-  BENCH_KEY_FILE=PATH arquivo de API key (default /home/SEU_USUARIO/basalt/api_key.txt;
-                     ausente = sem header Authorization, ok para llama.cpp)
+  BENCH_KEY_FILE=PATH arquivo de API key (sem default; servidores com auth —
+                     ex.: Basalt — exigem; ausente = sem header Authorization)
 
 Conta content E reasoning_content/racionais: modelos de raciocinio (Qwen4)
 pensam por default e o streaming manda o thinking em delta.reasoning_content.
@@ -34,10 +34,10 @@ MAXTOK = int(os.environ.get("BENCH_MAXTOK", "128"))
 # Numero de usuarios simultaneos no teste [3].
 NUSERS = int(os.environ.get("BENCH_USERS", "4"))
 
-# API key (Basalt exige em /v1/*; llama.cpp aceitava vazio).
-KEY_FILE = os.environ.get("BENCH_KEY_FILE", "/home/SEU_USUARIO/basalt/api_key.txt")
+# API key (Basalt exige em /v1/*; servidores sem auth funcionam sem header).
+KEY_FILE = os.environ.get("BENCH_KEY_FILE", "")
 HEADERS = {"Content-Type": "application/json"}
-if os.path.exists(KEY_FILE):
+if KEY_FILE and os.path.exists(KEY_FILE):
     with open(KEY_FILE) as f:
         HEADERS["Authorization"] = "Bearer " + f.read().strip()
 

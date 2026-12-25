@@ -4,8 +4,8 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-User=SEU_USUARIO
-# /home/SEU_USUARIO/basalt is bind-mounted as /data and holds:
+User={{ service_user }}
+# {{ data_dir }} is bind-mounted as /data and holds:
 #   basalt_config.json, models/Qwen4-35B-A3B-NVFP4.basalt, api_key.txt
 # --nv passes the GPU through.
 # NOTE: 'apptainer exec' does NOT run the image's runscript (that is
@@ -15,8 +15,8 @@ User=SEU_USUARIO
 # of the process list; for a local-only server, bind to 127.0.0.1 in the
 # config and drop the --api-key-file argument.
 ExecStart=/usr/bin/apptainer exec --nv \
-    --bind /home/SEU_USUARIO/basalt:/data \
-    /home/SEU_USUARIO/basalt.sif \
+    --bind {{ data_dir }}:/data \
+    {{ sif_path }} \
     /opt/basalt/bin/basalt serve \
     --config /data/basalt_config.json \
     --api-key-file /data/api_key.txt

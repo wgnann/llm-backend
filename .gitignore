@@ -1,0 +1,3 @@
+# Real host details (user, SSH port) never belong in this repo — keep the
+# inventory local. Template: basalt/inventory.ini.example
+inventory.ini
