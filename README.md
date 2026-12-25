@@ -12,7 +12,7 @@ right choice** (hardware, model support, workload).
 
 Conventions:
 
-- Each engine directory is self-contained: Ansible playbook (prep + cutover
-  phases), image definition, service unit, config, benchmark script.
-- Benchmarks are recorded per engine (see `basalt/BENCHMARK_BASELINE.md`) so
-  engine choice can be re-validated on new hardware.
+- Each engine directory is self-contained: Ansible playbook (prep + service
+  install phases), image definition, service unit, config, benchmark script.
+- Each engine ships a benchmark script and its measured numbers in that
+  engine's README, so engine choice can be re-validated on new hardware.

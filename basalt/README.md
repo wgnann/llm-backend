@@ -1,8 +1,9 @@
 # Basalt — Blackwell-native inference engine
 
-Deployment of Basalt serving Qwen4-35B-A3B (NVFP4 pack) on one RTX 5090:
-multi-user (continuous batching, up to 64 slots) with 256K context per slot,
-packaged as an Apptainer image + systemd unit, deployed via Ansible.
+From-scratch deployment of Basalt serving Qwen4-35B-A3B (NVFP4 pack) on one
+RTX 5090: multi-user (continuous batching, up to 64 slots) with 256K context
+per slot, packaged as an Apptainer image + systemd unit, deployed via Ansible.
+Designed for a clean host — the playbook manages only `basalt.service`.
 
 ## When to use Basalt
 
@@ -13,7 +14,7 @@ Basalt fits when **all** of these hold:
 | **NVIDIA Blackwell GPU (sm_120)** — RTX 5090 verified; Basalt does not run on other GPUs | `nvidia-smi --query-gpu=name,compute_cap --format=csv` → `12.0` |
 | **Driver R580 branch or newer** | `nvidia-smi` header |
 | **A Basalt-format model pack exists** on Hugging Face and the architecture is built into the image (this deployment builds `BASALT_MODELS=qwen4exp`; verified: `jesdga/Qwen4-35B-A3B-Basalt` NVFP4, 34.4 GB) | pack page on HF |
-| **Workload is multi-user or long-context** — that's where the ~2–4× throughput and the elastic KV pool pay off | — |
+| **Workload is multi-user or long-context** — that's where the throughput and the elastic KV pool pay off | — |
 
 **Prefer a different engine when:**
 
@@ -24,17 +25,22 @@ Basalt fits when **all** of these hold:
   (batching, slot scheduling) go unused.
 - The driver is older than R580 and cannot be upgraded.
 
-## Measured performance (this deployment, RTX 5090)
+## Measured performance (RTX 5090, this configuration)
 
-Same host, same model class, before (llama.cpp UD-Q4_K_XL) vs after (Basalt
-NVFP4) — full methodology in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md),
-reproducible with `bench.py`:
+Measured 2026-12-25 on the deployment host (int8 KV, 8 slots, PLE in RAM)
+with `bench.py`:
 
-| Test | llama.cpp | Basalt | Gain |
-|---|---|---|---|
-| Decode single-user | 246.7 tok/s | **336.4 tok/s** | 1.4× |
-| Prefill ~17.5K tokens | ~9.9K tok/s | **38.3K tok/s** | 3.9× |
-| 8 concurrent users | ~285 tok/s aggregate (4 users, queued, TTFTs 0.1→1.4s) | **603.7 tok/s aggregate, TTFTs all 0.1–0.2s, zero queue** | 2.1× with 2× the users |
+| Test | Result |
+|---|---|
+| Decode single-user | **336 tok/s** (TTFT 0.05s) |
+| Prefill, ~17.5K-token prompt | **38,300 tok/s** |
+| 8 concurrent users × 128 tokens | **604 tok/s aggregate**, all TTFTs 0.1–0.2s — continuous batching, no queue |
+
+Reproduce: `python3 bench.py` (defaults) or `BENCH_USERS=8 python3 bench.py`.
+The per-stream rate trades off against aggregate as concurrency grows — that
+is the batching working; long real-world responses amplify the aggregate
+further (the sub-second wall time above is dominated by prefill/overhead of
+the short samples).
 
 ## Files
 
@@ -46,14 +52,13 @@ reproducible with `bench.py`:
 | `basalt_config.json` | Server config v2: int8 KV, 262,144 context, 8 concurrent slots, PLE table in RAM |
 | `basalt.service` | systemd unit (`apptainer exec` + explicit binary — note `exec` does *not* run the image runscript) |
 | `bench.py` | Benchmark: single-user decode, ~17.5K-token prefill, N concurrent users (`BENCH_USERS=N BENCH_MAXTOK=N`) |
-| `BENCHMARK_BASELINE.md` | Measured llama.cpp baseline + Basalt post-cutover numbers |
 
 ## Two-phase deployment (playbook)
 
-The prep and the cutover are split because the incumbent engine may hold the
-GPU and the serving port:
+The phases split by privilege, not by host state — phase 1 is the long,
+root-free work; phase 2 is the quick root part:
 
-**Phase 1 — preparation (no root, safe while another LLM service runs):**
+**Phase 1 — preparation (no root):**
 
 ```sh
 ansible-playbook -i inventory.ini deploy_basalt.yml
@@ -61,21 +66,25 @@ ansible-playbook -i inventory.ini deploy_basalt.yml
 
 Preflight (GPU/driver/disk) → copy files → build `basalt.sif` → download the
 34.4 GB NVFP4 pack (resumable, log: `/tmp/basalt-download.log`) → generate
-API key → install config. Nothing running is touched.
+API key → install config. Idempotent: safe to re-run at any time.
 
-**Phase 2 — cutover (needs sudo on the target):**
+**Phase 2 — service install (needs sudo on the target):**
 
 ```sh
 ansible-playbook -i inventory.ini deploy_basalt.yml \
-    -e cutover=true --ask-become-pass
+    -e install_service=true --ask-become-pass
 ```
 
-Stops + disables the incumbent service (kept installed for rollback) →
-installs `basalt.service` → starts it on :8080 → waits for `/health`
-`loaded: true` (up to 15 min). **Any failure triggers the rescue block,
-which restarts the incumbent service before failing.** SSH is never touched
-by any task. Manual rollback at any time: restart the incumbent unit (it was
-only disabled, not removed).
+Installs `basalt.service` → enables + starts it on :8080 → waits for
+`/health` `loaded: true` (up to 15 min). On failure the play ends with
+debugging guidance; the service is left in place for inspection
+(`journalctl -u basalt.service`). To tear down completely:
+
+```sh
+sudo systemctl disable --now basalt
+sudo rm /etc/systemd/system/basalt.service
+sudo systemctl daemon-reload
+```
 
 ## Host requirements recap
 

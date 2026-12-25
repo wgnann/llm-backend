@@ -1,27 +1,26 @@
 ---
 # =============================================================================
-# Deploy Basalt (Qwen4-35B-A3B, NVFP4) on the RTX 5090 host via Apptainer.
+# Deploy Basalt (Qwen4-35B-A3B, NVFP4) from scratch on a Blackwell host
+# (RTX 5090), via Apptainer + systemd.
 #
 # Usage (from the controller, this directory):
 #
 #   Phase 1 — preparation, NO root needed (default):
 #     ansible-playbook -i inventory.ini deploy_basalt.yml
 #     Builds basalt.sif, downloads the 34.4 GB model pack, writes config
-#     and API key. Touches nothing that is running.
+#     and API key. Idempotent: safe to re-run at any time.
 #
-#   Phase 2 — cutover, REQUIRES the SEU_USUARIO sudo password:
+#   Phase 2 — service install, REQUIRES sudo on the target:
 #     ansible-playbook -i inventory.ini deploy_basalt.yml \
-#         -e cutover=true --ask-become-pass
-#     Stops llama-qwen.service, installs and starts basalt.service on :8080,
-#     waits for the health check. On ANY failure the rescue block restarts
-#     llama-qwen.service (rollback) before failing.
+#         -e install_service=true --ask-become-pass
+#     Installs basalt.service, enables + starts it on :8080 and waits for
+#     the health check. On failure the play ends with guidance; the service
+#     is left in place for inspection (journalctl -u basalt.service).
 #
 # Safety notes:
-#   - SSH (SEU_HOST:22) is never touched by any task here.
-#   - The running llama-qwen.service is only stopped in the cutover phase,
-#     and only re-enabled manually afterwards (it is disabled, not removed).
-#   - Basalt cannot start while llama.cpp holds ~30 GiB of the 32 GiB VRAM,
-#     hence the stop-before-start order; nothing runs concurrently.
+#   - SSH is never touched by any task here.
+#   - No pre-existing service is stopped, disabled or removed; this
+#     playbook only manages basalt.service itself.
 # =============================================================================
 
 - name: Deploy Basalt inference server
@@ -29,7 +28,7 @@
   gather_facts: false
 
   vars:
-    cutover: false
+    install_service: false
     deploy_dir: /home/SEU_USUARIO/basalt-deploy          # playbook + support files
     data_dir: /home/SEU_USUARIO/basalt                   # bind-mounted as /data
     sif_path: /home/SEU_USUARIO/basalt.sif
@@ -37,7 +36,6 @@
     model_path: "{{ data_dir }}/models/Qwen4-35B-A3B-NVFP4.basalt"
     api_key_path: "{{ data_dir }}/api_key.txt"
     basalt_port: 8080
-    llm_service: llama-qwen.service
 
   tasks:
 
@@ -143,22 +141,16 @@
           Prep done. Image: {{ sif_path }} | Pack: {{ model_path }}
           ({% if model_stat.stat.exists %}already present{% else %}downloading{% endif %})
           | Key: {{ api_key_path }} | Config: {{ data_dir }}/basalt_config.json.
-          Cutover is a separate step: -e cutover=true --ask-become-pass
+          Service install is a separate step: -e install_service=true --ask-become-pass
 
     # ------------------------------------------------------------------ #
-    # Phase 2 — cutover (root). llama-qwen stops; Basalt takes :8080.    #
+    # Phase 2 — service install (root). Installs the unit, starts Basalt  #
+    # on :8080 and waits for the health check.                            #
     # ------------------------------------------------------------------ #
 
-    - name: Cutover
-      when: cutover | bool
+    - name: Install and start basalt.service
+      when: install_service | bool
       block:
-
-        - name: Stop and disable llama-qwen.service (kept installed for rollback)
-          ansible.builtin.systemd:
-            name: "{{ llm_service }}"
-            state: stopped
-            enabled: false
-          become: true
 
         - name: Install basalt.service
           ansible.builtin.copy:
@@ -191,19 +183,18 @@
           retries: 90
           delay: 10
 
-        - name: Cutover done
+        - name: Deploy done
           ansible.builtin.debug:
-            msg: "Basalt is serving on :{{ basalt_port }}. llama-qwen.service is stopped and disabled (rollback: sudo systemctl start {{ llm_service }})."
+            msg: "Basalt is serving on :{{ basalt_port }} (unit enabled). Inspect with: journalctl -u basalt.service"
 
       rescue:
 
-        - name: Rollback — restart llama-qwen.service
-          ansible.builtin.systemd:
-            name: "{{ llm_service }}"
-            state: started
-            enabled: true
-          become: true
-
-        - name: Fail with rollback note
+        - name: Fail with debugging guidance
           ansible.builtin.fail:
-            msg: "Basalt cutover failed; {{ llm_service }} was restarted. Inspect: journalctl -u basalt.service, /tmp/basalt-build.log"
+            msg: >-
+              Basalt did not reach ready state. The service was left in place
+              for inspection: journalctl -u basalt.service -n 50 --no-pager
+              (build log: /tmp/basalt-build.log). To tear down:
+              sudo systemctl disable --now basalt &&
+              sudo rm /etc/systemd/system/basalt.service &&
+              sudo systemctl daemon-reload
