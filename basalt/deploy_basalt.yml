@@ -1,7 +1,7 @@
 ---
 # =============================================================================
 # Deploy Basalt (Qwen4-35B-A3B, NVFP4) from scratch on a Blackwell host
-# (RTX 5090), via Apptainer + systemd.
+# (RTX 50 series or GB10), via Apptainer + systemd.
 #
 # No host details live in this repo:
 #   - The SSH target (host/port/user) comes from the inventory, which is
@@ -76,18 +76,26 @@
           ansible_user in the inventory is for SSH only.
         success_msg: "service_user={{ service_user }} | base_dir={{ base_dir }} | port={{ basalt_port }}"
 
-    - name: Preflight — read GPU name and driver version
+    - name: Preflight — read GPU names, driver version and compute capability
       ansible.builtin.command:
-        cmd: nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+        cmd: nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv,noheader
       register: gpu_info
       changed_when: false
 
-    - name: Preflight — assert Blackwell GPU (RTX 5090) and driver >= R580
+    - name: Preflight — assert Blackwell GPU and driver >= R580
       ansible.builtin.assert:
         that:
-          - "'5090' in gpu_info.stdout"
+          # Basalt runs on any Blackwell GPU: compute capability 12.0
+          # (RTX 50 series) or 12.1 (GB10: DGX Spark / RTX Spark) — see
+          # the Basalt README requirements. Not 5090-only.
+          - >-
+            gpu_info.stdout_lines | map('regex_findall', '([0-9.]+)$')
+            | flatten | select('in', ['12.0', '12.1']) | list | length > 0
           - gpu_info.stdout.split(',')[1].strip().split('.')[0] | int >= 580
-        fail_msg: "Need an RTX 5090 with driver R580+, got: {{ gpu_info.stdout }}"
+        fail_msg: >-
+          Need a Blackwell GPU (compute capability 12.0 — RTX 50 series —
+          or 12.1 — GB10/DGX Spark, RTX Spark) with driver R580+, got:
+          {{ gpu_info.stdout }}
         success_msg: "GPU/driver OK: {{ gpu_info.stdout }}"
 
     # ------------------------------------------------------------------ #

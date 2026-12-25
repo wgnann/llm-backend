@@ -1,10 +1,10 @@
 # Basalt — engine de inferência nativa para Blackwell
 
-Deployment do Basalt servindo Qwen4-35B-A3B (pack NVFP4) em uma RTX 5090,
-do zero: multiusuário (continuous batching, até 64 slots) com 256K de
-contexto por slot, empacotado como imagem Apptainer + unit systemd,
-deployado via Ansible. Pensado para um host limpo — o playbook gerencia
-apenas o `basalt.service`.
+Deployment do Basalt servindo Qwen4-35B-A3B (pack NVFP4) em uma GPU
+Blackwell (verificado numa RTX 5090), do zero: multiusuário (continuous
+batching, até 64 slots) com 256K de contexto por slot, empacotado como
+imagem Apptainer + unit systemd, deployado via Ansible. Pensado para um
+host limpo — o playbook gerencia apenas o `basalt.service`.
 
 ## Quando usar o Basalt
 
@@ -12,7 +12,7 @@ O Basalt cabe quando **todas** as condições abaixo se verificam:
 
 | Requisito | Verificação |
 |---|---|
-| **GPU NVIDIA Blackwell (sm_120)** — RTX 5090 verificada; o Basalt não roda em outras GPUs | `nvidia-smi --query-gpu=name,compute_cap --format=csv` → `12.0` |
+| **GPU NVIDIA Blackwell** — qualquer uma com compute capability **12.0** (série RTX 50) ou **12.1** (GB10: DGX Spark / RTX Spark); este deployment verificado numa RTX 5090 | `nvidia-smi --query-gpu=name,compute_cap --format=csv` → `12.0` ou `12.1` |
 | **Driver a partir do branch R580** | cabeçalho do `nvidia-smi` |
 | **Existe pack de modelo em formato Basalt** no Hugging Face e a arquitetura está compilada na imagem (este deployment compila `BASALT_MODELS=qwen4exp`; verificado: `jesdga/Qwen4-35B-A3B-Basalt` NVFP4, 34,4 GB) | página do pack no HF |
 | **O workload é multiusuário ou de contexto longo** — é onde o throughput e o KV pool elástico se pagam | — |
@@ -140,7 +140,10 @@ ansible-playbook -i inventory.ini deploy_basalt.yml \
 ## Requisitos do host (resumo)
 
 - Driver NVIDIA **a partir do branch R580**.
-- RTX 5090 (Blackwell sm_120).
+- GPU Blackwell: série RTX 50 (sm_120 — verificada numa RTX 5090) ou GB10
+  (sm_121 — DGX Spark / RTX Spark). O preflight do playbook aceita
+  qualquer uma das duas; a lista completa está nos requirements do
+  repositório do Basalt.
 - ~128 GB de RAM é confortável: a tabela n-gram (~10,7 GiB, `ple-io: ram`),
   os experts que derramam da VRAM e o KV pool elástico vivem na RAM.
 - Disco: o pack NVFP4 tem **34,4 GB** (+ ~3,8 GB da imagem).
